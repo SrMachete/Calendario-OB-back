@@ -1,11 +1,15 @@
-// Simplified JS without import/export and offline status
+// v5: robust calendar load + cache bump + safe storage parsing
 const TURNOS = ["DC","DR","DB","D5","DX","DI","DJ","DH"];
 const PROCESOS = ["Pick","Pit","Pack","Rebin","Dock","Capitan","Trans","Cargas","TDR","Delibery","PCNS","Auditor","Sort"];
 const turnoColors = {"DC":"#8E44AD","DR":"#E67E22","DB":"#16A085","D5":"#2980B9","DX":"#C0392B","DI":"#2C3E50","DJ":"#D35400","DH":"#7F8C8D"};
 const procColors = {"Pick":"#1B9CFC","Pit":"#2ECC71","Pack":"#E74C3C","Rebin":"#F39C12","Dock":"#9B59B6","Capitan":"#34495E","Trans":"#1ABC9C","Cargas":"#8E44AD","TDR":"#27AE60","Delibery":"#B7950B","PCNS":"#2E86C1","Auditor":"#6C3483","Sort":"#95A5A6"};
 
-let asociados = JSON.parse(localStorage.getItem('asociados') || '[]');
-let asignaciones = JSON.parse(localStorage.getItem('asignaciones') || '{}');
+function safeParse(key, fallback){
+  try{ const raw = localStorage.getItem(key); return raw? JSON.parse(raw) : fallback; }
+  catch(e){ console.warn('Storage corrupt for', key, e); return fallback; }
+}
+let asociados = safeParse('asociados', []);
+let asignaciones = safeParse('asignaciones', {});
 
 let currentDate = new Date();
 const calendarEl = document.getElementById('calendar');
@@ -23,27 +27,39 @@ const assignedList = document.getElementById('assignedList');
 const selectAssociate = document.getElementById('selectAssociate');
 const addBtn = document.getElementById('addAssociateBtn');
 const closeBtn = document.getElementById('closeBtn');
+const errorBanner = document.getElementById('errorBanner');
 
-TURNOS.forEach(t=>{const o=document.createElement('option');o.value=t;o.textContent=t;turnoSelect.appendChild(o);});
-PROCESOS.forEach(p=>{const id='proc_'+p;const w=document.createElement('label');w.innerHTML=`<input type="checkbox" id="${id}" value="${p}"> ${p}`;w.style.borderColor=procColors[p]||'#ddd';w.style.color=procColors[p]||'#000';procesosChecks.appendChild(w);});
+function showError(msg){
+  if(!errorBanner) return;
+  errorBanner.textContent = msg;
+  errorBanner.classList.remove('hidden');
+  setTimeout(()=> errorBanner.classList.add('hidden'), 4000);
+}
+
+try {
+  TURNOS.forEach(t=>{const o=document.createElement('option');o.value=t;o.textContent=t;turnoSelect.appendChild(o);});
+  PROCESOS.forEach(p=>{const id='proc_'+p;const w=document.createElement('label');w.innerHTML=`<input type="checkbox" id="${id}" value="${p}"> ${p}`;w.style.borderColor=procColors[p]||'#ddd';w.style.color=procColors[p]||'#000';procesosChecks.appendChild(w);});
+} catch(e){ showError('Error inicializando el formulario'); console.error(e); }
 
 function renderCalendar(){
-  calendarEl.innerHTML='';
-  const y=currentDate.getFullYear(), m=currentDate.getMonth();
-  monthYearEl.textContent=currentDate.toLocaleString('es-MX',{month:'long',year:'numeric'});
-  const fd=new Date(y,m,1).getDay();
-  const dim=new Date(y,m+1,0).getDate();
-  for(let i=0;i<fd;i++) calendarEl.appendChild(document.createElement('div'));
-  for(let d=1;d<=dim;d++){
-    const key=`${y}-${m+1}-${d}`;
-    const cell=document.createElement('div');cell.className='day-cell';cell.innerHTML=`<div class="day-number">${d}</div>`;
-    const assigns=asignaciones[key]||[];
-    if(assigns.length>0) cell.classList.add('assigned');
-    const dockCount=assigns.filter(a=>(a.procesos||[]).includes('Dock')).length;
-    if(dockCount>=5) {cell.classList.remove('assigned');cell.classList.add('alert');}
-    cell.onclick=()=>showPopup(key);
-    calendarEl.appendChild(cell);
-  }
+  try{
+    calendarEl.innerHTML='';
+    const y=currentDate.getFullYear(), m=currentDate.getMonth();
+    if(monthYearEl) monthYearEl.textContent=currentDate.toLocaleString('es-MX',{month:'long',year:'numeric'});
+    const fd=new Date(y,m,1).getDay();
+    const dim=new Date(y,m+1,0).getDate();
+    for(let i=0;i<fd;i++) calendarEl.appendChild(document.createElement('div'));
+    for(let d=1;d<=dim;d++){
+      const key=`${y}-${m+1}-${d}`;
+      const cell=document.createElement('div');cell.className='day-cell';cell.innerHTML=`<div class="day-number">${d}</div>`;
+      const assigns=asignaciones[key]||[];
+      if(assigns.length>0) cell.classList.add('assigned');
+      const dockCount=assigns.filter(a=>(a.procesos||[]).includes('Dock')).length;
+      if(dockCount>=5) {cell.classList.remove('assigned');cell.classList.add('alert');}
+      cell.onclick=()=>showPopup(key);
+      calendarEl.appendChild(cell);
+    }
+  } catch(e){ showError('Error dibujando el calendario'); console.error(e); }
 }
 
 function showPopup(key){
@@ -80,6 +96,7 @@ function renderAssociatePicker(key){
 function addAssociateToDay(key){
   const login=selectAssociate.value;if(!login) return;
   const a=asociados.find(x=>x.login.toLowerCase()===login.toLowerCase());
+  if(!a){ showError('Asociado no encontrado'); return; }
   asignaciones[key]=asignaciones[key]||[];
   if(!asignaciones[key].some(x=>x.login.toLowerCase()===login.toLowerCase())){asignaciones[key].push(a);persist();renderCalendar();renderAssignedList(key);renderAssociatePicker(key);}
 }
@@ -90,7 +107,7 @@ function removeFromDay(key,login){
   persist();renderCalendar();renderAssignedList(key);renderAssociatePicker(key);
 }
 
-btnManage.onclick=()=>{managePanel.classList.toggle('hidden');renderAssocList();};
+document.getElementById('btnManage').onclick=()=>{managePanel.classList.toggle('hidden');renderAssocList();};
 
 function renderAssocList(){
   assocList.innerHTML='';asociados.forEach(a=>{
@@ -118,17 +135,17 @@ form.onsubmit=(e)=>{
   const login=document.getElementById('loginInput').value.trim();
   const turno=document.getElementById('turnoSelect').value;
   const procesos=PROCESOS.filter(p=>document.getElementById('proc_'+p).checked);
-  if(!login||!turno||procesos.length===0) return;
+  if(!login||!turno||procesos.length===0){ showError('Completa login, turno y procesos'); return; }
   const key=login.toLowerCase();
-  if(asociados.some(a=>a.login.toLowerCase()===key)){alert('Ese login ya existe');return;}
+  if(asociados.some(a=>a.login.toLowerCase()===key)){ showError('Ese login ya existe'); return; }
   const nuevo={login,turno,procesos,color:'#000'};asociados.push(nuevo);
-  persist();document.getElementById('associateForm').reset();renderAssocList();alert('Asociado agregado');
-};
+  persist();document.getElementById('associateForm').reset();renderAssocList();
+}
 
-closeBtn.onclick=()=>popup.classList.add('hidden');
+document.getElementById('closeBtn').onclick=()=>popup.classList.add('hidden');
 document.getElementById('prevMonth').onclick=()=>{currentDate.setMonth(currentDate.getMonth()-1);renderCalendar();};
 document.getElementById('nextMonth').onclick=()=>{currentDate.setMonth(currentDate.getMonth()+1);renderCalendar();};
 
-function persist(){localStorage.setItem('asociados',JSON.stringify(asociados));localStorage.setItem('asignaciones',JSON.stringify(asignaciones));}
+function persist(){ try{localStorage.setItem('asociados',JSON.stringify(asociados));localStorage.setItem('asignaciones',JSON.stringify(asignaciones));}catch(e){showError('No se pudo guardar');console.error(e);} }
 
-window.onload=()=>{renderCalendar();renderAssocList();};
+window.addEventListener('DOMContentLoaded', ()=>{ renderCalendar(); renderAssocList(); });

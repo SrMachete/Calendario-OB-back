@@ -13,9 +13,9 @@
   <header>
     <h1>Calendario de vacaciones y DP</h1>
     <div class="controls">
-      <button id="prevMonth">◀</button>
-      <span id="monthYear">Mes Año</span>
-      <button id="nextMonth">▶</button>
+      <button id="prevMonth" aria-label="Mes anterior">◀</button>
+      <span id="monthYear" aria-live="polite">Mes Año</span>
+      <button id="nextMonth" aria-label="Mes siguiente">▶</button>
     </div>
     <div class="toolbar">
       <button id="btnManage">➕ Agregar asociados</button>
@@ -58,7 +58,8 @@
       <button id="closeBtn">Cerrar</button>
     </div>
   </div>
-  <script src="main.js"></script>
+  <div id="errorBanner" class="error hidden"></div>
+  <script defer src="main.js"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
